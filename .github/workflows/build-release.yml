@@ -28,8 +28,7 @@ jobs:
           .venv\Scripts\pip install -r requirements.txt pyinstaller
 
       - name: Build EXE with PyInstaller
-        run: |
-          .venv\Scripts\pyinstaller --onefile --name pomodoro --noconsole pomodoro.py
+        run: .venv\Scripts\pyinstaller --onefile --name pomodoro --noconsole --icon icons/icons8-tomato-16.ico --add-data "icons/icons8-tomato-16.ico;icons" pomodoro.py
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
