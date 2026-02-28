@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv\Scripts\python -m pip install --upgrade pip
-          .venv\Scripts\pip install -r requirements.txt pyinstaller
+          .venv\Scripts\pip install -r requirements.txt
 
       - name: Build EXE with PyInstaller
         run: .venv\Scripts\pyinstaller --onefile --name pomodoro --noconsole --icon icons/icons8-tomato-16.ico --add-data "icons/icons8-tomato-16.ico;icons" pomodoro.py
