@@ -1,16 +1,21 @@
+import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QTimer, Qt, QSize
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication,
+    QFrame,
+    QScrollArea,
     QStyle,
     QWidget,
     QLabel,
     QPushButton,
     QVBoxLayout,
     QHBoxLayout,
+    QStackedWidget,
 )
 
 STUDY_SECONDS = 45 * 60  # 学习 45 分钟
@@ -29,6 +34,32 @@ def _get_icon_path() -> Path | None:
     return path if path.exists() else None
 
 
+def _get_history_path() -> Path:
+    """历史记录 JSON 文件路径。"""
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).parent
+    else:
+        base = Path(__file__).resolve().parent
+    return base / "pomodoro_history.json"
+
+
+def load_history() -> list[dict]:
+    path = _get_history_path()
+    if not path.exists():
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def save_history(records: list[dict]) -> None:
+    path = _get_history_path()
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(records, f, ensure_ascii=False, indent=2)
+
+
 class PomodoroWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
@@ -39,6 +70,12 @@ class PomodoroWindow(QWidget):
 
         self.remaining_seconds = self.study_seconds
         self.is_running = False
+
+        # 学习阶段统计（仅在学习阶段记录）
+        self.study_session_start: datetime | None = None
+        self.study_pause_count = 0
+        self.study_pause_total_seconds = 0.0
+        self.pause_start_time: datetime | None = None
 
         self._init_ui()
         self._init_timer()
@@ -110,38 +147,65 @@ class PomodoroWindow(QWidget):
             QPushButton#HistoryButton:hover {
                 background-color: #55586b;
             }
+            QFrame#HistoryCard {
+                background-color: #2d2d3f;
+                border-radius: 14px;
+                padding: 16px 20px;
+                border: 1px solid #3d3d4f;
+            }
+            QLabel#HistoryTimeLabel {
+                font-size: 18px;
+                font-weight: 600;
+                color: #f5f5f5;
+            }
+            QLabel#HistoryPauseLabel {
+                font-size: 15px;
+                color: #a0a0b8;
+            }
+            QLabel#HistoryPhaseTag {
+                font-size: 16px;
+                font-weight: 600;
+                color: #ffb86c;
+            }
+            QPushButton#HistoryBackButton {
+                font-size: 16px;
+                padding: 10px 24px;
+            }
             """
         )
 
-        main_layout = QVBoxLayout(self)
+        self.stacked = QStackedWidget(self)
+        self.main_page = QWidget()
+        main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(24, 16, 24, 20)
         main_layout.setSpacing(14)
         main_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.title_label = QLabel("番茄时钟", self)
+        self.title_label = QLabel("番茄时钟", self.main_page)
         self.title_label.setObjectName("TitleLabel")
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.phase_label = QLabel(self)
+        self.phase_label = QLabel(self.main_page)
         self.phase_label.setObjectName("PhaseLabel")
         self.phase_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.time_label = QLabel(self.format_time(self.remaining_seconds), self)
+        self.time_label = QLabel(self.format_time(self.remaining_seconds), self.main_page)
         self.time_label.setObjectName("TimeLabel")
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.status_label = QLabel("点击开始，执行下一阶段", self)
+        self.status_label = QLabel("点击开始，执行下一阶段", self.main_page)
         self.status_label.setObjectName("StatusLabel")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.toggle_button = QPushButton(self)
+        self.toggle_button = QPushButton(self.main_page)
         self.toggle_button.setObjectName("StartButton")
         self.toggle_button.setIconSize(QSize(36, 36))
         self._update_toggle_icon()
         self.toggle_button.clicked.connect(self.toggle_timer)  # type: ignore[arg-type]
 
-        self.history_button = QPushButton("历史", self)
+        self.history_button = QPushButton("历史", self.main_page)
         self.history_button.setObjectName("HistoryButton")
+        self.history_button.clicked.connect(self._show_history)  # type: ignore[arg-type]
 
         center_button_layout = QHBoxLayout()
         center_button_layout.addStretch()
@@ -162,6 +226,111 @@ class PomodoroWindow(QWidget):
         main_layout.addLayout(bottom_layout)
 
         self.update_phase_labels()
+
+        self.stacked.addWidget(self.main_page)
+        self._build_history_page()
+        self.stacked.addWidget(self.history_page)
+
+        top_layout = QVBoxLayout(self)
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.addWidget(self.stacked)
+
+    def _build_history_page(self) -> None:
+        self.history_page = QWidget()
+        page_layout = QVBoxLayout(self.history_page)
+        page_layout.setContentsMargins(24, 20, 24, 24)
+        page_layout.setSpacing(20)
+
+        back_btn = QPushButton("← 返回", self.history_page)
+        back_btn.setObjectName("HistoryBackButton")
+        back_btn.clicked.connect(lambda: self.stacked.setCurrentWidget(self.main_page))  # type: ignore[arg-type]
+
+        title = QLabel("历史记录", self.history_page)
+        title.setObjectName("TitleLabel")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        header = QHBoxLayout()
+        header.addWidget(back_btn)
+        header.addWidget(title, 1)
+        header.addStretch()
+        page_layout.addLayout(header)
+
+        scroll_area = QScrollArea(self.history_page)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; } "
+            "QScrollBar:vertical { background: #2d2d3f; width: 10px; border-radius: 5px; margin: 0; } "
+            "QScrollBar::handle:vertical { background: #6272a4; border-radius: 5px; min-height: 30px; } "
+            "QScrollBar::handle:vertical:hover { background: #7082c4; } "
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; } "
+        )
+
+        self.history_list_widget = QWidget()
+        self.history_list_layout = QVBoxLayout(self.history_list_widget)
+        self.history_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.history_list_layout.setSpacing(16)
+        scroll_area.setWidget(self.history_list_widget)
+
+        scroll_to_bottom_btn = QPushButton("↓", self.history_page)
+        scroll_to_bottom_btn.setFixedSize(52, 52)
+        scroll_to_bottom_btn.setObjectName("StartButton")
+        scroll_to_bottom_btn.clicked.connect(  # type: ignore[arg-type]
+            lambda: scroll_area.verticalScrollBar().setValue(
+                scroll_area.verticalScrollBar().maximum()
+            )
+        )
+
+        body = QHBoxLayout()
+        body.addWidget(scroll_area, 1)
+        body.addWidget(scroll_to_bottom_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        page_layout.addLayout(body, 1)
+
+        self._refresh_history_list()
+
+    def _refresh_history_list(self) -> None:
+        while self.history_list_layout.count():
+            child = self.history_list_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+        for rec in reversed(load_history()):
+            card = self._make_history_card(rec)
+            self.history_list_layout.addWidget(card)
+
+    def _make_history_card(self, rec: dict) -> QFrame:
+        start = datetime.fromisoformat(rec["start"])
+        end = datetime.fromisoformat(rec["end"])
+        time_range = f"{start.strftime('%b %d, %H:%M')} - {end.strftime('%H:%M')}"
+        pause_count = rec.get("pause_count", 0)
+        total_min = rec.get("total_pause_minutes", 0)
+        pause_text = f"暂停{pause_count}次，共计{total_min}分钟"
+
+        card = QFrame(self.history_list_widget)
+        card.setObjectName("HistoryCard")
+        card.setMinimumHeight(72)
+        card_layout = QHBoxLayout(card)
+        card_layout.setContentsMargins(20, 16, 20, 16)
+        card_layout.setSpacing(20)
+
+        time_lb = QLabel(time_range, card)
+        time_lb.setObjectName("HistoryTimeLabel")
+        pause_lb = QLabel(pause_text, card)
+        pause_lb.setObjectName("HistoryPauseLabel")
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        left.addWidget(time_lb)
+        left.addWidget(pause_lb)
+        card_layout.addLayout(left, 1)
+
+        phase_lb = QLabel("学习", card)
+        phase_lb.setObjectName("HistoryPhaseTag")
+        card_layout.addWidget(phase_lb, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return card
+
+    def _show_history(self) -> None:
+        self._refresh_history_list()
+        self.stacked.setCurrentWidget(self.history_page)
 
     def _init_timer(self) -> None:
         self.timer = QTimer(self)
@@ -199,6 +368,13 @@ class PomodoroWindow(QWidget):
             self.start_timer()
 
     def start_timer(self) -> None:
+        now = datetime.now()
+        if self.current_phase == "study":
+            if self.study_session_start is None:
+                self.study_session_start = now
+            if self.pause_start_time is not None:
+                self.study_pause_total_seconds += (now - self.pause_start_time).total_seconds()
+                self.pause_start_time = None
         self.is_running = True
         self._update_toggle_icon()
         if self.current_phase == "study":
@@ -208,6 +384,9 @@ class PomodoroWindow(QWidget):
         self.timer.start()
 
     def pause_timer(self) -> None:
+        if self.current_phase == "study":
+            self.study_pause_count += 1
+            self.pause_start_time = datetime.now()
         self.is_running = False
         self._update_toggle_icon()
         self.status_label.setText("已暂停")
@@ -227,6 +406,19 @@ class PomodoroWindow(QWidget):
             self.status_label.setText("上一阶段已结束，已暂停")
 
             if self.current_phase == "study":
+                if self.study_session_start is not None:
+                    records = load_history()
+                    records.append({
+                        "start": self.study_session_start.isoformat(),
+                        "end": datetime.now().isoformat(),
+                        "pause_count": self.study_pause_count,
+                        "total_pause_minutes": int(self.study_pause_total_seconds // 60),
+                    })
+                    save_history(records)
+                self.study_session_start = None
+                self.study_pause_count = 0
+                self.study_pause_total_seconds = 0.0
+                self.pause_start_time = None
                 self.current_phase = "break"
                 self.remaining_seconds = self.break_seconds
             else:
