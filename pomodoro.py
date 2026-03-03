@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QTimer, Qt, QSize, QUrl
-from PyQt6.QtGui import QIcon, QAction
+from PyQt6.QtGui import QIcon, QAction, QFont
 from PyQt6.QtMultimedia import QSoundEffect
 from PyQt6.QtWidgets import (
     QApplication,
@@ -23,6 +23,8 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QLineEdit,
     QSpinBox,
+    QSizePolicy,
+    QLayout,
 )
 
 STUDY_SECONDS = 45 * 60  # 学习阶段默认时长
@@ -231,49 +233,49 @@ class PomodoroWindow(QWidget):
         if icon_path is not None:
             self.setWindowIcon(QIcon(str(icon_path)))
         self.setMinimumSize(480, 360)
-        self.setMaximumSize(800, 600)
-        self.resize(600, 450)
+        self.setMaximumSize(1280, 960)
+        self.resize(760, 560)
 
         # 简单的暗色主题 + 居中大号时间
         self.setStyleSheet(
             """
             QWidget {
-                background-color: #1e1e2f;
+                background-color: #1b1f2e;
                 color: #f5f5f5;
                 font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
             }
             QLabel#TitleLabel {
                 font-size: 24px;
                 font-weight: 600;
-                letter-spacing: 2px;
+                letter-spacing: 1px;
             }
             QLabel#PhaseLabel {
                 font-size: 18px;
-                color: #d0d0e0;
+                color: #d8d9e7;
                 line-height: 1.8;
             }
             QLabel#TimeLabel {
                 font-size: 64px;
                 font-weight: 600;
-                color: #ffb86c;
+                color: #ffd08f;
             }
             QLabel#StatusLabel {
                 font-size: 14px;
-                color: #b0b0c0;
+                color: #b9bbcf;
             }
             QPushButton {
                 font-size: 18px;
                 padding: 8px 28px;
                 border-radius: 20px;
-                background-color: #6272a4;
+                background-color: #5b6ea6;
                 color: #f8f8f2;
                 border: none;
             }
             QPushButton:hover {
-                background-color: #7082c4;
+                background-color: #6a7fbe;
             }
             QPushButton:pressed {
-                background-color: #44475a;
+                background-color: #46506e;
             }
             QPushButton#StartButton {
                 min-width: 72px;
@@ -287,34 +289,34 @@ class PomodoroWindow(QWidget):
                 font-size: 14px;
                 padding: 8px 20px;
                 border-radius: 12px;
-                background-color: #44475a;
+                background-color: #3f465f;
             }
             QPushButton#HistoryButton:hover {
-                background-color: #55586b;
+                background-color: #4d5673;
             }
             QPushButton#PhaseSmallBtn {
                 font-size: 13px;
                 padding: 6px 10px;
                 border-radius: 10px;
-                background-color: #44475a;
+                background-color: #3f465f;
             }
             QPushButton#PhaseSmallBtn:hover {
-                background-color: #55586b;
+                background-color: #4d5673;
             }
             QFrame#HistoryCard {
-                background-color: #2d2d3f;
+                background-color: #252b3d;
                 border-radius: 14px;
                 padding: 16px 20px;
-                border: 1px solid #3d3d4f;
+                border: 1px solid #3a435f;
             }
             QFrame#PhaseCard {
-                background-color: #2d2d3f;
+                background-color: #252b3d;
                 border-radius: 14px;
                 padding: 12px 16px;
-                border: 1px solid #3d3d4f;
+                border: 1px solid #3a435f;
             }
             QLabel#HistoryTimeLabel {
-                font-size: 18px;
+                font-size: 17px;
                 font-weight: 600;
                 color: #f5f5f5;
             }
@@ -323,9 +325,13 @@ class PomodoroWindow(QWidget):
                 color: #a0a0b8;
             }
             QLabel#HistoryPhaseTag {
-                font-size: 16px;
+                font-size: 14px;
                 font-weight: 600;
-                color: #ffb86c;
+                color: #ffca7a;
+                background-color: #323a55;
+                border: 1px solid #4a567c;
+                border-radius: 10px;
+                padding: 4px 10px;
             }
             QLabel#PhaseMusicLabel {
                 font-size: 12px;
@@ -364,6 +370,7 @@ class PomodoroWindow(QWidget):
         self.phase_label = QLabel(self.main_page)
         self.phase_label.setObjectName("PhaseLabel")
         self.phase_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.phase_label.setWordWrap(True)
 
         self.time_label = QLabel(self.format_time(self.remaining_seconds), self.main_page)
         self.time_label.setObjectName("TimeLabel")
@@ -372,6 +379,7 @@ class PomodoroWindow(QWidget):
         self.status_label = QLabel("点击开始，执行下一阶段", self.main_page)
         self.status_label.setObjectName("StatusLabel")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setWordWrap(True)
 
         self.settings_button = QPushButton("设置", self.main_page)
         self.settings_button.setObjectName("HistoryButton")
@@ -410,6 +418,7 @@ class PomodoroWindow(QWidget):
         main_layout.addLayout(bottom_layout)
 
         self.update_phase_labels()
+        self._update_responsive_fonts()
 
         self.stacked.addWidget(self.main_page)
         self._build_history_page()
@@ -457,6 +466,7 @@ class PomodoroWindow(QWidget):
         self.history_list_layout = QVBoxLayout(self.history_list_widget)
         self.history_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.history_list_layout.setSpacing(16)
+        self.history_list_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         scroll_area.setWidget(self.history_list_widget)
 
         scroll_to_bottom_btn = QPushButton("↓", self.history_page)
@@ -530,11 +540,19 @@ class PomodoroWindow(QWidget):
         self.phase_scroll.setWidgetResizable(True)
         self.phase_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.phase_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.phase_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; } "
+            "QScrollBar:vertical { background: #252b3d; width: 10px; border-radius: 5px; margin: 0; } "
+            "QScrollBar::handle:vertical { background: #5b6ea6; border-radius: 5px; min-height: 30px; } "
+            "QScrollBar::handle:vertical:hover { background: #6a7fbe; } "
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; } "
+        )
 
         self.phase_list_widget = QWidget()
         self.phase_list_layout = QVBoxLayout(self.phase_list_widget)
         self.phase_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.phase_list_layout.setSpacing(10)
+        self.phase_list_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
         self.phase_scroll.setWidget(self.phase_list_widget)
         layout.addWidget(self.phase_scroll, 1)
 
@@ -560,15 +578,17 @@ class PomodoroWindow(QWidget):
 
         card = QFrame(self.history_list_widget)
         card.setObjectName("HistoryCard")
-        card.setMinimumHeight(72)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         card_layout = QHBoxLayout(card)
         card_layout.setContentsMargins(20, 16, 20, 16)
-        card_layout.setSpacing(20)
+        card_layout.setSpacing(14)
 
         time_lb = QLabel(time_range, card)
         time_lb.setObjectName("HistoryTimeLabel")
+        time_lb.setWordWrap(True)
         pause_lb = QLabel(pause_text, card)
         pause_lb.setObjectName("HistoryPauseLabel")
+        pause_lb.setWordWrap(True)
         left = QVBoxLayout()
         left.setSpacing(6)
         left.addWidget(time_lb)
@@ -577,7 +597,11 @@ class PomodoroWindow(QWidget):
 
         phase_lb = QLabel(phase_name, card)
         phase_lb.setObjectName("HistoryPhaseTag")
-        card_layout.addWidget(phase_lb, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        phase_lb.setWordWrap(True)
+        phase_lb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        phase_lb.setMinimumWidth(88)
+        phase_lb.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum)
+        card_layout.addWidget(phase_lb, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         return card
 
     def _show_history(self) -> None:
@@ -900,6 +924,21 @@ class PomodoroWindow(QWidget):
             icon = style.standardIcon(QStyle.StandardPixmap.SP_MediaPlay)
         self.toggle_button.setIcon(icon)
 
+    def _update_responsive_fonts(self) -> None:
+        width = max(self.width(), 480)
+
+        time_font = QFont(self.time_label.font())
+        time_font.setPointSize(max(34, min(64, width // 10)))
+        self.time_label.setFont(time_font)
+
+        phase_font = QFont(self.phase_label.font())
+        phase_font.setPointSize(max(13, min(18, width // 42)))
+        self.phase_label.setFont(phase_font)
+
+        status_font = QFont(self.status_label.font())
+        status_font.setPointSize(max(11, min(14, width // 60)))
+        self.status_label.setFont(status_font)
+
     def update_phase_labels(self) -> None:
         if self.current_phase_index < len(self.phase_sequence) - 1:
             next_name = self._phase_name(self.current_phase_index + 1)
@@ -1003,6 +1042,10 @@ class PomodoroWindow(QWidget):
 
             if advanced and self.settings.get("auto_continue", False):
                 self.start_timer()
+
+    def resizeEvent(self, event) -> None:  # type: ignore[override]
+        self._update_responsive_fonts()
+        super().resizeEvent(event)
 
     def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
         if event.type() == QEvent.Type.WindowStateChange:
